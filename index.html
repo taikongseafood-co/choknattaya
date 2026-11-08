@@ -226,11 +226,11 @@ td.nw{white-space:nowrap}
 .mx th.num,.mx td.num{min-width:118px}
 .mx th:first-child,.mx td:first-child{position:sticky;left:0;z-index:1;background:var(--surface);box-shadow:1px 0 0 var(--line)}
 .mx th:first-child{background:var(--surface2)}.mx tfoot td:first-child{background:var(--surface2)}
-.mx th.tot,.mx td:last-child{background:var(--brand-soft)}
+.mx th.tot,.mx td.tot{background:var(--brand-soft)}
 .rbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 18px 0;font-size:13.5px}.rbar .sel{height:36px}
 .dchips{display:flex;flex-wrap:wrap;gap:6px}
 .dchip{border:1px solid var(--line);background:var(--surface2);border-radius:8px;padding:3px 8px;font-size:13px;cursor:pointer;white-space:nowrap;font-variant-numeric:tabular-nums}
-.dchip:hover{border-color:var(--brand)}.dchip b{font-weight:600}
+.dchip:hover{border-color:var(--brand)}.dchip.clr{opacity:.6}.dchip.clr::after{content:' ✓';color:var(--ok)}.dchip b{font-weight:600}
 details.rd{border:1px solid var(--line);border-radius:12px;margin-bottom:10px;overflow:hidden}
 details.rd summary{cursor:pointer;padding:12px 14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;list-style:none;background:var(--surface2)}
 details.rd summary::-webkit-details-marker{display:none}
@@ -485,13 +485,13 @@ function seed(){
   return {v:1,vessels,crew,status,sales,adv,exp,vdocs,trips,tripPay:{},items,suppliers};
 }
 const ROOT='cng';
-const COLS=['vessels','crew','sales','adv','exp','vdocs','trips','items','suppliers'];
-const EMPTY=()=>({v:1,items:[],suppliers:[],vessels:[],crew:[],status:{},sales:[],adv:[],exp:[],vdocs:[],trips:[],tripPay:{}});
+const COLS=['vessels','crew','sales','adv','exp','vdocs','trips','items','suppliers','clears'];
+const EMPTY=()=>({v:1,clears:[],items:[],suppliers:[],vessels:[],crew:[],status:{},sales:[],adv:[],exp:[],vdocs:[],trips:[],tripPay:{}});
 let S=EMPTY(), READY=false, USER=null, SEEDED=false, PENDING=null, synced={}, DBERR='';
 const CONFIG_OK=typeof FIREBASE_CONFIG==='object'&&FIREBASE_CONFIG.apiKey&&!/ใส่|YOUR/.test(FIREBASE_CONFIG.apiKey);
 let db=null, auth=null;
 if(CONFIG_OK){firebase.initializeApp(FIREBASE_CONFIG);db=firebase.database();auth=firebase.auth()}
-function flatten(s){const o={};COLS.forEach(c=>s[c].forEach(x=>o[c+'/'+x.id]=x));
+function flatten(s){const o={};COLS.forEach(c=>(s[c]||[]).forEach(x=>o[c+'/'+x.id]=x));
   for(const cid in s.status)for(const m in s.status[cid])o['status/'+cid+'/'+m]=s.status[cid][m];
   for(const t in s.tripPay)for(const c in s.tripPay[t]){const x=s.tripPay[t][c];if(x&&(x.paid||(x.amount!==undefined&&x.amount!=='')))o['tripPay/'+t+'/'+c]=x}
   return o}
@@ -499,7 +499,7 @@ function fromDb(v){const s=EMPTY();COLS.forEach(c=>s[c]=Object.values(v[c]||{}).
   s.crew.forEach(c=>{c.events=Object.values(c.events||{});c.salaryHist=Object.values(c.salaryHist||{});if(!c.salaryHist.length)c.salaryHist=[{from:CUR,amount:12000}];
     c.seaman=Object.assign({no:'',issue:'',expiry:'',note:''},c.seaman);c.docs=Object.values(c.docs||{}).filter(x=>x&&x.id).map(x=>Object.assign({no:'',issue:'',note:''},x));c.bank=Object.assign({bank:'',acct:'',name:''},c.bank);['note','nick','phone','idcard','birth','address','emergency','start'].forEach(k=>c[k]=c[k]||'')});
   s.vessels.forEach(x=>{x.reg=x.reg||'';x.note=x.note||''});
-  s.sales.forEach(x=>x.note=x.note||'');s.adv.forEach(x=>{x.note=x.note||'';x.vesselId=x.vesselId||''});s.exp.forEach(x=>{x.note=x.note||'';x.vesselId=x.vesselId||''});
+  s.sales.forEach(x=>x.note=x.note||'');s.adv.forEach(x=>{x.note=x.note||'';x.vesselId=x.vesselId||'';x.clearId=x.clearId||''});s.clears.forEach(x=>{x.note=x.note||''});s.clears.sort((a,b)=>a.at<b.at?-1:1);s.exp.forEach(x=>{x.note=x.note||'';x.vesselId=x.vesselId||''});
   s.items.forEach(x=>{x.link=x.link||'';x.prices=x.prices||{};x.unit=x.unit||'';x.note=x.note||'';x.cat=x.cat||'other'});s.suppliers.forEach(x=>{['phone','line','address','note'].forEach(k=>x[k]=x[k]||'')});
   s.vdocs.forEach(x=>{x.note=x.note||'';x.vesselId=x.vesselId||'';x.no=x.no||'';x.issue=x.issue||''});
   s.vessels.sort((a,b)=>(b.main?1:0)-(a.main?1:0)||(a.order||0)-(b.order||0));
@@ -513,7 +513,7 @@ function save(){
   if(Object.keys(up).length) db.ref(ROOT).update(up).catch(e=>toast('บันทึกไม่สำเร็จ: '+e.message));
 }
 const REAL_VESSELS=()=>[['v11','โชคนาถยา 11',true],['v1','โชคนาถยา 1'],['v8','โชคนาถยา 8'],['v9','โชคนาถยา 9'],['v19','โชคนาถยา 19']].map(([id,name,main],i)=>({id,name,main:!!main,order:i,reg:'',status:'preparing',note:''}));
-function demoData(){const d=seed();d.vessels.forEach((v,i)=>v.order=i);const keep=S;S=d;['t1','t3','t5','t6','t7'].forEach(tid=>{const t=d.trips.find(x=>x.id===tid);d.tripPay[tid]={};tripPayRows(t).forEach(r=>d.tripPay[tid][r.c.id]={paid:true})});S=keep;return d}
+function demoData(){const d=Object.assign(EMPTY(),seed());d.vessels.forEach((v,i)=>v.order=i);const keep=S;S=d;['t1','t3','t5','t6','t7'].forEach(tid=>{const t=d.trips.find(x=>x.id===tid);d.tripPay[tid]={};tripPayRows(t).forEach(r=>d.tripPay[tid][r.c.id]={paid:true})});S=keep;return d}
 function startWith(kind){S=kind==='demo'?demoData():Object.assign(EMPTY(),{vessels:REAL_VESSELS()});save();db.ref(ROOT+'/meta/seeded').set(true);toast(kind==='demo'?'โหลดข้อมูลตัวอย่างแล้ว':'พร้อมใช้งาน')}
 function wipeToReal(){
   return db.ref(ROOT).once('value').then(snap=>db.ref('cng_backup/'+Date.now()).set(snap.val()||{}))
@@ -737,7 +737,9 @@ function pCrewProfile(id){
   if(U.tab==='adv'){const tot=sum(allAdv,a=>a.amount);const byR={};allAdv.forEach(a=>(byR[advTripKey(a)]=byR[advTripKey(a)]||[]).push(a));
     const rk=Object.keys(byR).map(k=>{const t=S.trips.find(x=>x.id===k);const l=byR[k].sort((x,y)=>x.date<y.date?-1:1);
       return {k,t,label:t?tripName(t):k==='none'?'ไม่ระบุเรือ':vName(k.slice(5))+' · รอรอบถัดไป',range:t?tripRange(t):'ยังไม่เปิดรอบ',l,tot:sum(l,a=>a.amount),d:l[0].date}}).sort((a,b)=>a.d<b.d?1:-1);
-    body=`<div class="g stats">${stat('ยอดเบิกทั้งหมด',baht(tot),'','hot')}${stat('จำนวนครั้ง',allAdv.length+' ครั้ง')}${stat('เฉลี่ยต่อครั้ง',baht(allAdv.length?tot/allAdv.length:0))}${stat('เบิกรอบนี้',baht(monthAdv))}</div>
+    const owC=allAdv.filter(owed),cl=S.clears.filter(c=>allAdv.some(a=>a.clearId===c.id)).reverse();
+    body=`<div class="g stats">${stat('ยอดค้างยังไม่เคลียร์',baht(sum(owC,a=>a.amount)),owC.length+' รายการ','hot')}${stat('เบิกรอบนี้',baht(monthAdv))}${stat('เบิกทั้งหมด',baht(tot),allAdv.length+' ครั้ง')}${stat('เคลียร์ไปแล้ว',cl.length+' ครั้ง',cl.length?baht(sum(allAdv.filter(a=>a.clearId),a=>a.amount)):'')}</div>
+    ${cl.length?`<div class="card flush" style="margin-bottom:14px"><h2>ประวัติการเคลียร์</h2><div class="mt">${tbl([['ครั้งที่'],['วันที่เคลียร์'],['ยอดเคลียร์','num']],cl.map(c=>`<tr><td><b>เคลียร์ครั้งที่ ${clearNo(c)}</b><span class="sub">${esc(c.scope||'')}</span></td><td class="nw">${thd(c.date)}<span class="sub">ตัดยอดถึง ${thd(c.cut)}</span></td><td class="num"><b>${baht(sum(allAdv.filter(a=>a.clearId===c.id),a=>a.amount))}</b></td></tr>`))}</div></div>`:''}
     <div class="card flush" style="margin-bottom:14px"><h2>ยอดเบิกแต่ละรอบเรือ</h2><div class="mt">${rk.length?tbl([['รอบเรือ'],['วันที่เบิก (กดเพื่อแก้ไข)'],['รวม','num']],rk.map(r=>`<tr><td class="nw"><b>${esc(r.label)}</b><span class="sub">${r.range}</span></td><td><div class="dchips">${r.l.map(advChip).join('')}</div></td><td class="num"><b>${baht(r.tot)}</b><span class="sub">${r.l.length} ครั้ง</span></td></tr>`),`<tr><td colspan="2">รวมทุกรอบ</td><td class="num">${baht(tot)}</td></tr>`):empty('ยังไม่เคยเบิกเงิน')}</div></div>
     <div>
     <div class="card flush"><h2>ประวัติการเบิก<button class="btn sm pri" data-act="addAdv" data-crew="${id}">${ic('plus')}บันทึกการเบิก</button></h2><div class="mt">${allAdv.length?tbl([['วันที่'],['รายละเอียด'],['จำนวนเงิน','num']],allAdv.map(a=>`<tr class="click" data-act="editAdv" data-id="${a.id}"><td class="nw">${dmy(a.date)}</td><td>${esc(a.note||'-')}</td><td class="num"><b>${baht(a.amount)}</b></td></tr>`),`<tr><td colspan="2">รวม</td><td class="num">${baht(tot)}</td></tr>`):empty('ยังไม่เคยเบิกเงิน')}</div></div></div>`}
@@ -765,6 +767,36 @@ function pPayroll(){
     :empty('ยังไม่มีรอบเรือ','เปิดรอบแรกได้ที่หน้า “รอบเรือ”')}</div>`;
 }
 
+const owed=a=>!a.clearId;
+const clearNo=c=>S.clears.indexOf(c)+1;
+function clearScope(advs){const by={};advs.forEach(a=>{if(!a.vesselId)return;const t=tripFor(a.vesselId,a.date);(by[a.vesselId]=by[a.vesselId]||new Set()).add(t?tripNo(t):'ถัดไป')});
+  return Object.entries(by).map(([v,set])=>{const n=[...set].filter(x=>x!=='ถัดไป').sort((a,b)=>a-b);const lab=n.length?(n.length===1?'รอบ '+n[0]:`รอบ ${n[0]}–${n[n.length-1]}`):'';return vName(v)+' '+[lab,set.has('ถัดไป')?'รอรอบถัดไป':''].filter(Boolean).join(' + ')}).join(', ')}
+function clearPreview(cut){const l=S.adv.filter(a=>owed(a)&&a.date<=cut),g=advCrewDates(l);
+  if(!l.length)return '<div class="empty"><b>ไม่มียอดค้างถึงวันที่นี้</b></div>';
+  const later=S.adv.filter(a=>owed(a)&&a.date>cut).length;
+  return `<div class="note" style="margin:0 0 8px"><span>ครอบคลุม: ${esc(clearScope(l))}</span><b>${g.length} คน · ${baht(sum(l,a=>a.amount))}</b></div>
+  <div class="tw" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px">${tbl([['ลูกเรือ'],['ครั้ง','num'],['ยอดเคลียร์','num']],g.map(x=>`<tr><td>${esc(x.c?.name||'-')}</td><td class="num">${x.list.length}</td><td class="num"><b>${baht(x.total)}</b></td></tr>`),`<tr><td>รวม</td><td class="num">${l.length}</td><td class="num">${baht(sum(l,a=>a.amount))}</td></tr>`)}</div>
+  ${later?`<p class="muted" style="font-size:12.5px;margin:6px 0 0">มี ${later} รายการที่ลงวันที่หลังวันนี้ ยังไม่ถูกเคลียร์</p>`:''}`}
+function clearForm(){const cut0=TODAY;
+  if(!S.adv.some(owed)){toast('ไม่มีเงินเบิกค้างที่ต้องเคลียร์');return}
+  openForm({title:'เคลียร์เงินเบิก',saveLabel:'ยืนยันเคลียร์ทั้งหมด',values:{cut:cut0},
+    fields:[{k:'cut',label:'เคลียร์เงินเบิกที่เบิกถึงวันที่',type:'date',req:1,hint:'ปกติคือวันที่ปิดรอบ ทุกคนเคลียร์เต็มจำนวน รายการเบิกเดิมไม่ถูกลบ'},{k:'note',label:'หมายเหตุ',ph:'เช่น หักตอนจ่ายเงินเดือนรอบ 2'},
+      {k:'pv',label:'ตรวจยอดก่อนยืนยัน',type:'html',full:1,html:v=>clearPreview(v.cut||cut0)}],
+    onChange:(k,v)=>{if(k==='cut'){const el=document.getElementById('f_pv');if(el)el.innerHTML=clearPreview(v.cut)}},
+    onSave:v=>{const l=S.adv.filter(a=>owed(a)&&a.date<=v.cut);if(!l.length)return 'ไม่มียอดค้างถึงวันที่นี้';
+      const c={id:uid('cl'),at:new Date().toISOString(),date:TODAY,cut:v.cut,note:v.note||'',scope:clearScope(l),total:sum(l,a=>a.amount),n:new Set(l.map(a=>a.crewId)).size};
+      S.clears.push(c);l.forEach(a=>a.clearId=c.id);U.aView='clears'},done:'เคลียร์เงินเบิกแล้ว'});
+}
+function pClears(){
+  const out=S.adv.filter(owed),og=advCrewDates(out);
+  const list=[...S.clears].reverse();
+  return `<div class="g stats">${stat('ยอดค้างยังไม่เคลียร์',baht(sum(out,a=>a.amount)),og.length+' คน · '+out.length+' รายการ','hot')}${stat('เคลียร์ไปแล้ว',S.clears.length+' ครั้ง',S.clears.length?'ล่าสุด '+thd(S.clears[S.clears.length-1].date):'')}</div>
+  ${list.length?list.map((c,i)=>{const l=S.adv.filter(a=>a.clearId===c.id),g=advCrewDates(l);
+    return `<details class="rd"${i===0?' open':''}><summary><b>เคลียร์ครั้งที่ ${clearNo(c)}</b> <span class="muted">${thd(c.date)} · ตัดยอดถึง ${thd(c.cut)} · ${esc(c.scope||'')}${c.note?' · '+esc(c.note):''}</span><span class="rs">${g.length} คน · <b>${baht(sum(l,a=>a.amount))}</b></span></summary>
+    ${i===0?`<div style="padding:10px 14px 0"><button class="btn sm danger" data-act="undoClear" data-id="${c.id}">ยกเลิกการเคลียร์ครั้งนี้</button></div>`:''}
+    ${g.length?tbl([['ลูกเรือ'],['วันที่เบิก'],['ยอดเคลียร์','num']],g.map(x=>`<tr><td class="nw"><a href="#/crew/${x.cid}" style="text-decoration:none"><b>${esc(x.c?.name||'-')}</b></a></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`),`<tr><td colspan="2">รวม</td><td class="num">${baht(sum(l,a=>a.amount))}</td></tr>`):'<div class="empty">ไม่มีรายการ</div>'}</details>`}).join('')
+  :empty('ยังไม่เคยเคลียร์เงินเบิก','เมื่อถึงรอบเคลียร์ กดปุ่ม “เคลียร์เงินเบิก” ด้านบน')}`;
+}
 function advTripKey(a){if(!a.vesselId)return 'none';const t=tripFor(a.vesselId,a.date);return t?t.id:'next:'+a.vesselId}
 function advRounds(vid){
   const trips=tripsOf(vid), advs=S.adv.filter(a=>a.vesselId===vid);
@@ -775,7 +807,7 @@ function advRounds(vid){
 }
 function advCrewDates(rows){const by={};rows.forEach(a=>(by[a.crewId]=by[a.crewId]||[]).push(a));
   return Object.entries(by).map(([cid,l])=>({c:C(cid),cid,list:l.sort((x,y)=>x.date<y.date?-1:1),total:sum(l,a=>a.amount)})).sort((x,y)=>y.total-x.total)}
-const advChip=a=>`<button class="dchip" data-act="editAdv" data-id="${a.id}" title="${esc(a.note||'')}">${dmy(a.date).slice(0,5)} <b>${baht(a.amount)}</b></button>`;
+const advChip=a=>`<button class="dchip${a.clearId?' clr':''}" data-act="editAdv" data-id="${a.id}" title="${esc((a.clearId?'เคลียร์แล้ว · ':'')+(a.note||''))}">${dmy(a.date).slice(0,5)} <b>${baht(a.amount)}</b></button>`;
 function pAdvRounds(){
   const vs=S.vessels.filter(v=>(!U.aV||v.id===U.aV)&&S.adv.some(a=>a.vesselId===v.id));
   const common=!U.aV?S.adv.filter(a=>!a.vesselId):[];
@@ -788,9 +820,9 @@ function pAdvRounds(){
     const ids=[...new Set(cols.flatMap(c=>c.rows.map(a=>a.crewId)))];
     const cell=(cid,c)=>sum(c.rows.filter(a=>a.crewId===cid),a=>a.amount);
     const people=ids.map(cid=>({cid,c:C(cid),tot:sum(cols,col=>cell(cid,col))})).sort((a,b)=>b.tot-a.tot);
-    const head=[['ลูกเรือ'],...cols.map(c=>[`${c.label}<span class="sub">${c.sub}</span>`,'num']),[`รวม<span class="sub">${rl}</span>`,'num tot']];
-    const matrix=people.length?`<div class="mx">`+tbl(head,people.map(p=>`<tr class="click" data-href="#/crew/${p.cid}"><td class="nw"><b>${esc(p.c?.name||'-')}</b></td>${cols.map(c=>{const x=cell(p.cid,c);return `<td class="num">${x?baht(x):'<span class="muted">-</span>'}</td>`}).join('')}<td class="num"><b>${baht(p.tot)}</b></td></tr>`),
-      `<tr><td>รวม ${people.length} คน</td>${cols.map(c=>`<td class="num">${baht(sum(c.rows,a=>a.amount))}</td>`).join('')}<td class="num">${baht(sum(people,p=>p.tot))}</td></tr>`)+`</div>`:empty('ยังไม่มีการเบิกเงิน');
+    const head=[['ลูกเรือ'],...cols.map(c=>[`${c.label}<span class="sub">${c.sub}</span>`,'num']),[`รวม<span class="sub">${rl}</span>`,'num tot'],['ยอดค้าง<span class="sub">ยังไม่เคลียร์</span>','num']];
+    const matrix=people.length?`<div class="mx">`+tbl(head,people.map(p=>`<tr class="click" data-href="#/crew/${p.cid}"><td class="nw"><b>${esc(p.c?.name||'-')}</b></td>${cols.map(c=>{const x=cell(p.cid,c);return `<td class="num">${x?baht(x):'<span class="muted">-</span>'}</td>`}).join('')}<td class="num tot"><b>${baht(p.tot)}</b></td><td class="num">${(()=>{const o=sum(S.adv.filter(a=>a.crewId===p.cid&&owed(a)),a=>a.amount);return o?`<b style="color:var(--brand)">${baht(o)}</b>`:'<span style="color:var(--ok)">เคลียร์แล้ว</span>'})()}</td></tr>`),
+      `<tr><td>รวม ${people.length} คน</td>${cols.map(c=>`<td class="num">${baht(sum(c.rows,a=>a.amount))}</td>`).join('')}<td class="num tot">${baht(sum(people,p=>p.tot))}</td><td class="num">${baht(sum(S.adv.filter(a=>owed(a)&&people.some(p=>p.cid===a.crewId)),a=>a.amount))}</td></tr>`)+`</div>`:empty('ยังไม่มีการเบิกเงิน');
     const det=[...cols].reverse().map((c,i)=>{const g=advCrewDates(c.rows);
       return `<details class="rd"${i===0?' open':''}><summary><b>${c.label}</b> <span class="muted">${c.t?tripRange(c.t):c.sub}</span><span class="rs">${g.length} คน · ${c.rows.length} ครั้ง · <b>${baht(sum(c.rows,a=>a.amount))}</b></span></summary>
       ${g.length?tbl([['ลูกเรือ'],['วันที่เบิก (กดเพื่อแก้ไข)'],['รวม','num']],g.map(x=>`<tr><td class="nw"><a href="#/crew/${x.cid}" style="text-decoration:none"><b>${esc(x.c?.name||'-')}</b></a><span class="sub">${x.list.length} ครั้ง</span></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`)):'<div class="empty">ไม่มีการเบิกในรอบนี้</div>'}</details>`}).join('');
@@ -799,19 +831,22 @@ function pAdvRounds(){
   (common.length?`<div class="card"><h2>ไม่ระบุเรือ</h2>${tbl([['ลูกเรือ'],['วันที่เบิก'],['รวม','num']],advCrewDates(common).map(x=>`<tr><td><b>${esc(x.c?.name||'-')}</b></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`))}</div>`:'');
 }
 function pAdvances(){
-  const vt=`<div class="tabs">${[['list','รายการเบิก'],['rounds','สรุปตามรอบเรือ']].map(([k,l])=>`<button class="${U.aView===k?'on':''}" data-act="setF" data-k="aView" data-v="${k}">${l}</button>`).join('')}</div>`;
-  if(U.aView==='rounds') return ph('เงินเบิกล่วงหน้า','ยอดเบิกของลูกเรือแต่ละคน แยกตามรอบเรือ',`<button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`)+vt+
+  const owedT=sum(S.adv.filter(owed),a=>a.amount);
+  const hb=`<button class="btn dark" data-act="clearAdv">${ic('check')}เคลียร์เงินเบิก</button><button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`;
+  const vt=`<div class="tabs">${[['list','รายการเบิก'],['rounds','สรุปตามรอบเรือ'],['clears','เคลียร์แล้ว / ยอดค้าง']].map(([k,l])=>`<button class="${U.aView===k?'on':''}" data-act="setF" data-k="aView" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if(U.aView==='clears') return ph('เงินเบิกล่วงหน้า',`ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+pClears();
+  if(U.aView==='rounds') return ph('เงินเบิกล่วงหน้า',`ยอดเบิกแยกตามรอบเรือ · ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+
     `<div class="bar-f">${vesselSel('aV')}</div>`+pAdvRounds();
   const rows=S.adv.filter(a=>inPeriod('aP',a)&&(!U.aV||a.vesselId===U.aV)).sort((a,b)=>a.date<b.date?1:-1);
   const rank=rankAdv(a=>inPeriod('aP',a),U.aV),tot=sum(rows,a=>a.amount);
   const lab=U.aP==='cur'?'ยอดเบิกรวมรอบนี้':U.aP.startsWith('m:')?'ยอดเบิกรวมเดือนนี้':U.aP==='all'?'ยอดเบิกรวม':'ยอดเบิกรวมรอบนี้';
   const dTag=a=>{const t=tripFor(a.vesselId,a.date);return t?`รอบที่ ${tripNo(t)}`:'รอรอบถัดไป'};
-  return ph('เงินเบิกล่วงหน้า','ลูกเรือแต่ละคนเบิกไปเท่าไร (ระบบไม่หักจากเงินเดือนอัตโนมัติ)',`<button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`)+vt+
+  return ph('เงินเบิกล่วงหน้า',`ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+
   `<div class="bar-f">${vesselSel('aV')}${periodSel('aP',U.aV)}</div><p class="muted" style="margin:-6px 0 14px;font-size:13.5px">${periodText('aP',U.aV)}</p>
   <div class="g stats">${stat(lab,baht(tot),'','hot')}${stat('จำนวนรายการ',rows.length+' ครั้ง')}${stat('จำนวนคนที่เบิก',rank.length+' คน')}${stat('เฉลี่ยต่อคน',baht(rank.length?tot/rank.length:0))}</div>
   <div class="halves">
     <div class="card"><h2>อันดับการเบิกเงิน</h2>${rank.length?rankList(rank):empty('ไม่มีการเบิกเงินในช่วงนี้')}</div>
-    <div class="card flush"><h2>รายการเบิก</h2><div class="mt">${rows.length?tbl([['วันที่'],['ลูกเรือ'],['จำนวนเงิน','num']],rows.map(a=>`<tr class="click" data-act="editAdv" data-id="${a.id}"><td class="nw">${dmy(a.date)}</td><td><b>${esc(C(a.crewId)?.name||'-')}</b><span class="sub">${esc(vName(a.vesselId))} · ${dTag(a)}${a.note?' · '+esc(a.note):''}</span></td><td class="num"><b>${baht(a.amount)}</b></td></tr>`),`<tr><td colspan="2">รวม</td><td class="num">${baht(tot)}</td></tr>`):empty('ไม่มีรายการ')}</div></div>
+    <div class="card flush"><h2>รายการเบิก</h2><div class="mt">${rows.length?tbl([['วันที่'],['ลูกเรือ'],['จำนวนเงิน','num']],rows.map(a=>`<tr class="click" data-act="editAdv" data-id="${a.id}"><td class="nw">${dmy(a.date)}</td><td><b>${esc(C(a.crewId)?.name||'-')}</b><span class="sub">${esc(vName(a.vesselId))} · ${dTag(a)}${a.note?' · '+esc(a.note):''}</span></td><td class="num"><b>${baht(a.amount)}</b>${a.clearId?'<span class="sub" style="color:var(--ok)">เคลียร์แล้ว</span>':''}</td></tr>`),`<tr><td colspan="2">รวม</td><td class="num">${baht(tot)}</td></tr>`):empty('ไม่มีรายการ')}</div></div>
   </div>`;
 }
 
@@ -980,6 +1015,7 @@ function reportData(){
       out.push({t:`${v.name} · เบิกแต่ละรอบ (ทุกรอบ ไม่ขึ้นกับเดือน)`,h:['ลูกเรือ',...cols.map(c=>c.label+' ('+c.sub+')'),'รวมทุกรอบ'],n:cols.map((_,i)=>i+1).concat(cols.length+1),
         rows:ppl.map(p=>[C(p.cid)?.name||'-',...cols.map(c=>{const x=cell(p.cid,c);return x?baht(x):'-'}),baht(p.tot)]),foot:['รวม',...cols.map(c=>baht(sum(c.rows,a=>a.amount))),baht(sum(ppl,p=>p.tot))]})});
     out.push({t:'ยอดเบิกรายคน',h:['อันดับ','ลูกเรือ','เรือ','จำนวนครั้ง','ยอดเบิกรวม'],n:[3,4],rows:rk.map((r,i)=>[i+1,C(r.id)?.name||'-',vName(C(r.id)?.vesselId),r.n,baht(r.total)]),foot:['รวม','','',sum(rk,r=>r.n),baht(sum(rk,r=>r.total))]});
+    {const og=advCrewDates(S.adv.filter(a=>owed(a)&&vOk(a)));out.push({t:'ยอดค้างยังไม่เคลียร์ (ทุกรอบ)',h:['ลูกเรือ','จำนวนครั้ง','ยอดค้าง'],n:[1,2],rows:og.map(x=>[x.c?.name||'-',x.list.length,baht(x.total)]),foot:['รวม',sum(og,x=>x.list.length),baht(sum(og,x=>x.total))]})}
     out.push({t:'รายการเบิก',h:['วันที่','ลูกเรือ','รายละเอียด','จำนวนเงิน'],n:[3],rows:S.adv.filter(a=>inM(a.date,m)&&vOk(a)).sort((a,b)=>a.date<b.date?-1:1).map(a=>[dmy(a.date),C(a.crewId)?.name||'-',a.note||'',baht(a.amount)])});
   }
   if(T==='exp'){const rows=S.exp.filter(x=>inM(x.date,m)&&vOk(x));
@@ -1010,6 +1046,7 @@ function openForm(cfg){
   const f=cfg.fields.map(fd=>{const v=FORM.vals[fd.k]??'';const id='f_'+fd.k;let inp;
     if(fd.type==='select'){let groups={},plain=[];(fd.options||[]).forEach(o=>o[2]?(groups[o[2]]=groups[o[2]]||[]).push(o):plain.push(o));
       inp=`<select class="sel" id="${id}" name="${fd.k}">${fd.placeholder?opt('',fd.placeholder,v):''}${plain.map(o=>opt(o[0],o[1],v)).join('')}${Object.entries(groups).map(([g,os])=>`<optgroup label="${esc(g)}">${os.map(o=>opt(o[0],o[1],v)).join('')}</optgroup>`).join('')}</select>`}
+    else if(fd.type==='html'){inp=`<div id="${id}">${fd.html(FORM.vals)}</div>`}
     else if(fd.type==='checks'){const sel=new Set(v||[]);let last='';inp=`<div class="checks" id="${id}">${(fd.options||[]).map(o=>{const g=o[2]&&o[2]!==last?`<div class="cg">${esc(o[2])}</div>`:'';last=o[2]||last;return g+`<label class="ck"><input type="checkbox" name="${fd.k}" value="${esc(o[0])}"${sel.has(o[0])?' checked':''}><span>${esc(o[1])}</span></label>`}).join('')}</div>`}
     else if(fd.type==='textarea') inp=`<textarea class="inp" id="${id}" name="${fd.k}">${esc(v)}</textarea>`;
     else inp=(fd.list?`<datalist id="dl_${fd.k}">${fd.list.map(o=>`<option value="${esc(o)}"></option>`).join('')}</datalist>`:'')+`<input class="inp" id="${id}" name="${fd.k}" ${fd.list?`list="dl_${fd.k}" autocomplete="off"`:''} type="${fd.type||'text'}" value="${esc(v)}" ${fd.type==='number'?'inputmode="decimal" step="any" min="0"':''} ${fd.ph?`placeholder="${esc(fd.ph)}"`:''}>`;
@@ -1046,7 +1083,7 @@ function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');c
 const saleForm=(s,vid)=>{const showV=!!(s&&s.vesselId&&s.vesselId!==mainV());openForm({title:(s?'แก้ไขยอดขาย':'บันทึกยอดขาย')+' · '+vName(s&&s.vesselId||mainV()),values:s||{date:TODAY},
   fields:[{k:'date',label:'วันที่',type:'date',req:1},...(showV?[{k:'vesselId',label:'เรือ',type:'select',options:vOpts(),req:1}]:[]),{k:'kg',label:'น้ำหนักปลารวม (กก.)',type:'number',req:1},{k:'amount',label:'ยอดขายรวม (บาท)',type:'number',req:1},{k:'note',label:'หมายเหตุ',type:'textarea',full:1}],
   onSave:v=>{if(!showV)v.vesselId=s&&s.vesselId||mainV();if(s)Object.assign(s,v);else S.sales.push({id:uid('s'),...v})},onDelete:s&&(()=>S.sales=S.sales.filter(x=>x!==s))})};
-const advForm=(a,crewId)=>{const c0=C(crewId);openForm({title:a?'แก้ไขการเบิกเงิน':'บันทึกการเบิกเงิน',values:a||{date:TODAY,crewId:crewId||'',vesselId:c0?.vesselId||''},
+const advForm=(a,crewId)=>{const c0=C(crewId);openForm({title:a?'แก้ไขการเบิกเงิน'+(a.clearId?' (เคลียร์แล้ว ครั้งที่ '+clearNo(S.clears.find(x=>x.id===a.clearId)||{})+')':''):'บันทึกการเบิกเงิน',values:a||{date:TODAY,crewId:crewId||'',vesselId:c0?.vesselId||''},
   fields:[{k:'crewId',label:'ลูกเรือ',type:'select',options:crewOpts(),placeholder:'เลือกลูกเรือ',req:1,full:1},{k:'date',label:'วันที่',type:'date',req:1},{k:'amount',label:'จำนวนเงิน (บาท)',type:'number',req:1},{k:'vesselId',label:'เรือ',type:'select',options:vOpts(),req:1},{k:'note',label:'รายละเอียด',type:'text',ph:'เช่น ส่งเงินให้ครอบครัว'}],
   onChange:(k,v,set)=>{if(k==='crewId'&&C(v.crewId))set('vesselId',C(v.crewId).vesselId)},
   onSave:v=>{if(a)Object.assign(a,v);else S.adv.push({id:uid('a'),...v})},onDelete:a&&(()=>S.adv=S.adv.filter(x=>x!==a))})};
@@ -1085,6 +1122,9 @@ const ACT={
   editSeaman:d=>{const c=C(d.id);openForm({title:'Seaman Book · '+c.name,values:c.seaman,fields:[{k:'no',label:'เลขที่',req:1,full:1},{k:'issue',label:'วันออก',type:'date'},{k:'expiry',label:'วันหมดอายุ',type:'date',req:1},{k:'note',label:'หมายเหตุ',type:'textarea',full:1}],
     onSave:v=>{if(c.seaman.expiry&&v.expiry>c.seaman.expiry)c.events.push({date:TODAY,text:'ต่ออายุ Seaman Book ถึง '+dmy(v.expiry)});c.seaman={...v}}})},
   toSup:()=>{U.iTab='sup';location.hash='#/items'},
+  clearAdv:()=>clearForm(),
+  undoClear:d=>{const c=S.clears.find(x=>x.id===d.id);if(!c)return;if(!ACT.undoClear.armed){ACT.undoClear.armed=true;toast('กดอีกครั้งเพื่อยกเลิกการเคลียร์ครั้งที่ '+clearNo(c));setTimeout(()=>ACT.undoClear.armed=false,4000);return}
+    ACT.undoClear.armed=false;S.adv.forEach(a=>{if(a.clearId===c.id)a.clearId=''});S.clears=S.clears.filter(x=>x!==c);save();render();toast('ยกเลิกการเคลียร์แล้ว ยอดกลับเป็นค้าง')},
   addItem:()=>itemForm(),editItem:d=>itemForm(S.items.find(x=>x.id===d.id)),
   addSup:()=>supForm(),editSup:d=>supForm(SP(d.id)),
   addPrice:d=>{const it=S.items.find(x=>x.id===d.id);const cur0=d.sp?SP(d.sp):null;
