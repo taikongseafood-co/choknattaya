@@ -621,7 +621,7 @@ const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${Str
 function dateList(a,b){const out=[];const d=new Date(a+'T00:00:00'),e=new Date(b+'T00:00:00');while(d<=e&&out.length<500){out.push(iso(d));d.setDate(d.getDate()+1)}return out}
 
 /* ---------- ui state ---------- */
-const U={aR:{},aView:'list',sP:'cur',aP:'cur',eP:'cur',iQ:'',iC:'',iS:'',iTab:'items',dK:'',sT:'',aT:'',eT:'',tV:'',sM:CUR,sV:'',cM:CUR,cV:'',cS:'',cQ:'',pM:CUR,pV:'',aM:CUR,aV:'',eM:CUR,eV:'all',eC:'',dT:'crew',dS:'',rT:'sales',rM:CUR,rV:'',tab:'info',reveal:{}};
+const U={aCyc:'cur',aR:{},aView:'list',sP:'cur',aP:'cur',eP:'cur',iQ:'',iC:'',iS:'',iTab:'items',dK:'',sT:'',aT:'',eT:'',tV:'',sM:CUR,sV:'',cM:CUR,cV:'',cS:'',cQ:'',pM:CUR,pV:'',aM:CUR,aV:'',eM:CUR,eV:'all',eC:'',dT:'crew',dS:'',rT:'sales',rM:CUR,rV:'',tab:'info',reveal:{}};
 const opt=(v,l,cur)=>`<option value="${esc(v)}"${String(v)===String(cur)?' selected':''}>${esc(l)}</option>`;
 const monthSel=(key,withAll)=>`<select class="sel" data-f="${key}" aria-label="เดือน">${withAll?opt('all','ทุกเดือน',U[key]):''}${months().map(m=>opt(m,mLabel(m),U[key])).join('')}</select>`;
 const vesselSel=(key,extra)=>`<select class="sel" data-f="${key}" aria-label="เรือ">${opt('','ทุกลำ',U[key])}${extra||''}${S.vessels.map(v=>opt(v.id,v.name,U[key])).join('')}</select>`;
@@ -769,8 +769,23 @@ function pPayroll(){
 
 const owed=a=>!a.clearId;
 const clearNo=c=>S.clears.indexOf(c)+1;
-function clearScope(advs){const by={};advs.forEach(a=>{if(!a.vesselId)return;const t=tripFor(a.vesselId,a.date);(by[a.vesselId]=by[a.vesselId]||new Set()).add(t?tripNo(t):'ถัดไป')});
-  return Object.entries(by).map(([v,set])=>{const n=[...set].filter(x=>x!=='ถัดไป').sort((a,b)=>a-b);const lab=n.length?(n.length===1?'รอบ '+n[0]:`รอบ ${n[0]}–${n[n.length-1]}`):'';return vName(v)+' '+[lab,set.has('ถัดไป')?'รอรอบถัดไป':''].filter(Boolean).join(' + ')}).join(', ')}
+function cycRounds(vid,rows,cur){
+  const tm=new Map(),nx=[];
+  rows.filter(a=>a.vesselId===vid).forEach(a=>{const t=tripFor(vid,a.date);if(t){if(!tm.has(t))tm.set(t,[]);tm.get(t).push(a)}else nx.push(a)});
+  if(cur){const ot=openTripOf(vid);if(ot&&!tm.has(ot))tm.set(ot,[])}
+  const ts=[...tm.keys()].sort((a,b)=>a.start<b.start?-1:1);
+  const cols=ts.map((t,i)=>({t,label:'รอบ '+(i+1),sub:tripRangeTxt(t,true),rows:tm.get(t)}));
+  if(nx.length)cols.push({t:null,label:'รอรอบถัดไป',sub:'ยังไม่เปิดรอบ',rows:nx});
+  return cols;
+}
+function clearScope(advs){const vs=[...new Set(advs.map(a=>a.vesselId).filter(Boolean))];
+  return vs.map(v=>{const cols=cycRounds(v,advs,false),r=cols.filter(c=>c.t);
+    const lab=r.length?(r.length===1?'รอบ 1':`รอบ 1–${r.length}`)+` (${thD(r[0].t.start)} – ${r[r.length-1].t.end?thD(r[r.length-1].t.end)+' '+beY(r[r.length-1].t.end):'ยังอยู่ทะเล'})`:'';
+    return vName(v)+' '+[lab,cols.some(c=>!c.t)?'รอรอบถัดไป':''].filter(Boolean).join(' + ')}).join(', ')}
+function cycOf(){const id=U.aCyc;if(id&&id!=='cur'){const c=S.clears.find(x=>x.id===id);if(c)return {cur:false,c,no:clearNo(c),rows:S.adv.filter(a=>a.clearId===c.id)}}
+  return {cur:true,no:S.clears.length+1,rows:S.adv.filter(owed)}}
+function cycSel(){const ow=sum(S.adv.filter(owed),a=>a.amount);
+  return `<select class="sel" data-f="aCyc" aria-label="งวด">${opt('cur',`งวดปัจจุบัน (ยังไม่เคลียร์) · ${baht(ow)}`,U.aCyc)}${[...S.clears].reverse().map(c=>opt(c.id,`งวด ${clearNo(c)} · ตัดยอดถึง ${thD(c.cut)} ${beY(c.cut)} · เคลียร์แล้ว`,U.aCyc)).join('')}</select>`}
 function clearPreview(cut){const l=S.adv.filter(a=>owed(a)&&a.date<=cut),g=advCrewDates(l);
   if(!l.length)return '<div class="empty"><b>ไม่มียอดค้างถึงวันที่นี้</b></div>';
   const later=S.adv.filter(a=>owed(a)&&a.date>cut).length;
@@ -785,7 +800,7 @@ function clearForm(){const cut0=TODAY;
     onChange:(k,v)=>{if(k==='cut'){const el=document.getElementById('f_pv');if(el)el.innerHTML=clearPreview(v.cut)}},
     onSave:v=>{const l=S.adv.filter(a=>owed(a)&&a.date<=v.cut);if(!l.length)return 'ไม่มียอดค้างถึงวันที่นี้';
       const c={id:uid('cl'),at:new Date().toISOString(),date:TODAY,cut:v.cut,note:v.note||'',scope:clearScope(l),total:sum(l,a=>a.amount),n:new Set(l.map(a=>a.crewId)).size};
-      S.clears.push(c);l.forEach(a=>a.clearId=c.id);U.aView='clears'},done:'เคลียร์เงินเบิกแล้ว'});
+      S.clears.push(c);l.forEach(a=>a.clearId=c.id);U.aView='rounds';U.aCyc=c.id},done:'เคลียร์เงินเบิกแล้ว'});
 }
 function pClears(){
   const out=S.adv.filter(owed),og=advCrewDates(out);
@@ -809,34 +824,34 @@ function advCrewDates(rows){const by={};rows.forEach(a=>(by[a.crewId]=by[a.crewI
   return Object.entries(by).map(([cid,l])=>({c:C(cid),cid,list:l.sort((x,y)=>x.date<y.date?-1:1),total:sum(l,a=>a.amount)})).sort((x,y)=>y.total-x.total)}
 const advChip=a=>`<button class="dchip${a.clearId?' clr':''}" data-act="editAdv" data-id="${a.id}" title="${esc((a.clearId?'เคลียร์แล้ว · ':'')+(a.note||''))}">${dmy(a.date).slice(0,5)} <b>${baht(a.amount)}</b></button>`;
 function pAdvRounds(){
-  const vs=S.vessels.filter(v=>(!U.aV||v.id===U.aV)&&S.adv.some(a=>a.vesselId===v.id));
-  const common=!U.aV?S.adv.filter(a=>!a.vesselId):[];
-  if(!vs.length&&!common.length) return empty('ยังไม่มีการเบิกเงิน');
-  return vs.map(v=>{
-    const all=advRounds(v.id).filter(c=>c.rows.length||(c.t&&!c.t.end));
-    const N=all.length, r0=U.aR[v.id]||{};let f=r0.f??Math.max(0,N-6), to=r0.t??N-1;f=Math.min(Math.max(0,f),N-1);to=Math.min(Math.max(f,to),N-1);
-    const cols=all.slice(f,to+1), rl=cols.length===1?cols[0].label:`${cols[0].label} – ${cols[cols.length-1].label.replace('รอบ ','')}`;
-    const rsel=k=>`<select class="sel" data-ar="${v.id}:${k}" aria-label="${k==='f'?'จากรอบ':'ถึงรอบ'}">${all.map((c,i)=>opt(i,c.label,k==='f'?f:to)).join('')}</select>`;
+  const cy=cycOf(), rows=cy.rows.filter(a=>!U.aV||a.vesselId===U.aV), last=S.clears[S.clears.length-1];
+  const info=cy.cur?`<div class="note"><span><b>งวดที่ ${cy.no}</b> · ${last?`นับต่อจากการเคลียร์ครั้งล่าสุด (ตัดยอดถึง ${thd(last.cut)})`:'ยังไม่เคยเคลียร์'} · ยอดค้าง <b>${baht(sum(rows,a=>a.amount))}</b></span>${rows.length?`<button class="btn sm dark" data-act="clearAdv">${ic('check')}เคลียร์งวดนี้</button>`:''}</div>`
+    :`<div class="note" style="background:var(--ok-soft)"><span><b>งวดที่ ${cy.no} · เคลียร์แล้ว</b> เมื่อ ${thd(cy.c.date)} · ตัดยอดถึง ${thd(cy.c.cut)}${cy.c.note?' · '+esc(cy.c.note):''} · ยอดเคลียร์ <b>${baht(sum(rows,a=>a.amount))}</b> · ${new Set(rows.map(a=>a.crewId)).size} คน</span>${cy.c===last?`<button class="btn sm danger" data-act="undoClear" data-id="${cy.c.id}">ยกเลิกการเคลียร์ครั้งนี้</button>`:''}</div>`;
+  const vs=S.vessels.filter(v=>rows.some(a=>a.vesselId===v.id));
+  const common=rows.filter(a=>!a.vesselId);
+  if(!vs.length&&!common.length) return info+empty(cy.cur?'ยังไม่มีเงินเบิกในงวดนี้':'ไม่มีรายการ',cy.cur?'เบิกเงินใหม่หลังการเคลียร์จะขึ้นที่นี่':'');
+  const totLab=cy.cur?'รวมงวดนี้':'ยอดเคลียร์';
+  return info+vs.map(v=>{
+    const cols=cycRounds(v.id,rows,cy.cur);
     const ids=[...new Set(cols.flatMap(c=>c.rows.map(a=>a.crewId)))];
     const cell=(cid,c)=>sum(c.rows.filter(a=>a.crewId===cid),a=>a.amount);
     const people=ids.map(cid=>({cid,c:C(cid),tot:sum(cols,col=>cell(cid,col))})).sort((a,b)=>b.tot-a.tot);
-    const head=[['ลูกเรือ'],...cols.map(c=>[`${c.label}<span class="sub">${c.sub}</span>`,'num']),[`รวม<span class="sub">${rl}</span>`,'num tot'],['ยอดค้าง<span class="sub">ยังไม่เคลียร์</span>','num']];
-    const matrix=people.length?`<div class="mx">`+tbl(head,people.map(p=>`<tr class="click" data-href="#/crew/${p.cid}"><td class="nw"><b>${esc(p.c?.name||'-')}</b></td>${cols.map(c=>{const x=cell(p.cid,c);return `<td class="num">${x?baht(x):'<span class="muted">-</span>'}</td>`}).join('')}<td class="num tot"><b>${baht(p.tot)}</b></td><td class="num">${(()=>{const o=sum(S.adv.filter(a=>a.crewId===p.cid&&owed(a)),a=>a.amount);return o?`<b style="color:var(--brand)">${baht(o)}</b>`:'<span style="color:var(--ok)">เคลียร์แล้ว</span>'})()}</td></tr>`),
-      `<tr><td>รวม ${people.length} คน</td>${cols.map(c=>`<td class="num">${baht(sum(c.rows,a=>a.amount))}</td>`).join('')}<td class="num tot">${baht(sum(people,p=>p.tot))}</td><td class="num">${baht(sum(S.adv.filter(a=>owed(a)&&people.some(p=>p.cid===a.crewId)),a=>a.amount))}</td></tr>`)+`</div>`:empty('ยังไม่มีการเบิกเงิน');
+    const head=[['ลูกเรือ'],...cols.map(c=>[`${c.label}<span class="sub">${c.sub}</span>`,'num']),[`${totLab}<span class="sub">งวดที่ ${cy.no}</span>`,'num tot']];
+    const matrix=people.length?`<div class="mx">`+tbl(head,people.map(p=>`<tr class="click" data-href="#/crew/${p.cid}"><td class="nw"><b>${esc(p.c?.name||'-')}</b></td>${cols.map(c=>{const x=cell(p.cid,c);return `<td class="num">${x?baht(x):'<span class="muted">-</span>'}</td>`}).join('')}<td class="num tot"><b>${baht(p.tot)}</b></td></tr>`),
+      `<tr><td>รวม ${people.length} คน</td>${cols.map(c=>`<td class="num">${baht(sum(c.rows,a=>a.amount))}</td>`).join('')}<td class="num tot">${baht(sum(people,p=>p.tot))}</td></tr>`)+`</div>`:empty('ยังไม่มีการเบิกเงิน');
     const det=[...cols].reverse().map((c,i)=>{const g=advCrewDates(c.rows);
       return `<details class="rd"${i===0?' open':''}><summary><b>${c.label}</b> <span class="muted">${c.t?tripRange(c.t):c.sub}</span><span class="rs">${g.length} คน · ${c.rows.length} ครั้ง · <b>${baht(sum(c.rows,a=>a.amount))}</b></span></summary>
-      ${g.length?tbl([['ลูกเรือ'],['วันที่เบิก (กดเพื่อแก้ไข)'],['รวม','num']],g.map(x=>`<tr><td class="nw"><a href="#/crew/${x.cid}" style="text-decoration:none"><b>${esc(x.c?.name||'-')}</b></a><span class="sub">${x.list.length} ครั้ง</span></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`)):'<div class="empty">ไม่มีการเบิกในรอบนี้</div>'}</details>`}).join('');
-    return `<div class="card flush" style="margin-bottom:14px"><h2>${esc(v.name)} · เบิกแต่ละรอบ</h2><div class="rbar">${N>1?`<span>ดูตั้งแต่</span>${rsel('f')}<span>ถึง</span>${rsel('t')}<span class="muted">ยอดรวมคิดเฉพาะรอบที่เลือก</span>`:''}</div><div class="mt">${matrix}</div></div>
-    <div class="card" style="margin-bottom:22px"><h2>${esc(v.name)} · รายละเอียด ${rl}</h2>${det}</div>`}).join('')+
+      ${g.length?tbl([['ลูกเรือ'],['วันที่เบิก (กดเพื่อแก้ไข)'],['รวม','num']],g.map(x=>`<tr><td class="nw"><a href="#/crew/${x.cid}" style="text-decoration:none"><b>${esc(x.c?.name||'-')}</b></a><span class="sub">${x.list.length} ครั้ง</span></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`)):'<div class="empty">ยังไม่มีการเบิกในรอบนี้</div>'}</details>`}).join('');
+    return `<div class="card flush" style="margin-bottom:14px"><h2>${esc(v.name)} · เบิกแต่ละรอบ (งวดที่ ${cy.no})</h2><div class="mt">${matrix}</div></div>
+    <div class="card" style="margin-bottom:22px"><h2>${esc(v.name)} · วันที่เบิกแต่ละรอบ</h2>${det}</div>`}).join('')+
   (common.length?`<div class="card"><h2>ไม่ระบุเรือ</h2>${tbl([['ลูกเรือ'],['วันที่เบิก'],['รวม','num']],advCrewDates(common).map(x=>`<tr><td><b>${esc(x.c?.name||'-')}</b></td><td><div class="dchips">${x.list.map(advChip).join('')}</div></td><td class="num"><b>${baht(x.total)}</b></td></tr>`))}</div>`:'');
 }
 function pAdvances(){
   const owedT=sum(S.adv.filter(owed),a=>a.amount);
   const hb=`<button class="btn dark" data-act="clearAdv">${ic('check')}เคลียร์เงินเบิก</button><button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`;
-  const vt=`<div class="tabs">${[['list','รายการเบิก'],['rounds','สรุปตามรอบเรือ'],['clears','เคลียร์แล้ว / ยอดค้าง']].map(([k,l])=>`<button class="${U.aView===k?'on':''}" data-act="setF" data-k="aView" data-v="${k}">${l}</button>`).join('')}</div>`;
-  if(U.aView==='clears') return ph('เงินเบิกล่วงหน้า',`ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+pClears();
-  if(U.aView==='rounds') return ph('เงินเบิกล่วงหน้า',`ยอดเบิกแยกตามรอบเรือ · ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+
-    `<div class="bar-f">${vesselSel('aV')}</div>`+pAdvRounds();
+  const vt=`<div class="tabs">${[['list','รายการเบิก'],['rounds','สรุปตามรอบเรือ (แยกงวด)']].map(([k,l])=>`<button class="${U.aView===k||(k==='rounds'&&U.aView==='clears')?'on':''}" data-act="setF" data-k="aView" data-v="${k}">${l}</button>`).join('')}</div>`;
+  if(U.aView==='rounds'||U.aView==='clears') return ph('เงินเบิกล่วงหน้า',`ยอดเบิกแยกตามรอบเรือ · ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+
+    `<div class="bar-f">${cycSel()}${vesselSel('aV')}</div>`+pAdvRounds();
   const rows=S.adv.filter(a=>inPeriod('aP',a)&&(!U.aV||a.vesselId===U.aV)).sort((a,b)=>a.date<b.date?1:-1);
   const rank=rankAdv(a=>inPeriod('aP',a),U.aV),tot=sum(rows,a=>a.amount);
   const lab=U.aP==='cur'?'ยอดเบิกรวมรอบนี้':U.aP.startsWith('m:')?'ยอดเบิกรวมเดือนนี้':U.aP==='all'?'ยอดเบิกรวม':'ยอดเบิกรวมรอบนี้';
@@ -1009,14 +1024,12 @@ function reportData(){
     ts.forEach(t=>{const pr=tripPayRows(t);out.push({t:`${tripName(t)} · ${tripRange(t)}`,h:['ลูกเรือ','ธนาคาร','เงินเดือน','เบิกรอบนี้ (ไม่หัก)','สถานะ'],n:[2,3],rows:pr.map(r=>[r.c.name,r.c.bank.bank,baht(r.pay),baht(r.adv),!t.end?'รอปิดรอบ':r.paid?'จ่ายแล้ว':'ยังไม่จ่าย']),foot:['รวม','',baht(sum(pr,r=>r.pay)),baht(sum(pr,r=>r.adv)),'']})});
     if(!ts.length) out.push({t:'เงินเดือนตามรอบเรือ',h:['ลูกเรือ'],n:[],rows:[]});
   }
-  if(T==='adv'){const rk=rankAdv(a=>inM(a.date,m),vid);
-    S.vessels.filter(v=>(!vid||v.id===vid)&&S.adv.some(a=>a.vesselId===v.id)).forEach(v=>{const cols=advRounds(v.id).filter(c=>c.rows.length);const ids=[...new Set(cols.flatMap(c=>c.rows.map(a=>a.crewId)))];
+  if(T==='adv'){const cy=cycOf(),rows=cy.rows.filter(vOk),tl=cy.cur?'รวมงวดนี้':'ยอดเคลียร์';
+    S.vessels.filter(v=>rows.some(a=>a.vesselId===v.id)).forEach(v=>{const cols=cycRounds(v.id,rows,false);const ids=[...new Set(cols.flatMap(c=>c.rows.map(a=>a.crewId)))];
       const cell=(cid,c)=>sum(c.rows.filter(a=>a.crewId===cid),a=>a.amount);const ppl=ids.map(cid=>({cid,tot:sum(cols,c=>cell(cid,c))})).sort((a,b)=>b.tot-a.tot);
-      out.push({t:`${v.name} · เบิกแต่ละรอบ (ทุกรอบ ไม่ขึ้นกับเดือน)`,h:['ลูกเรือ',...cols.map(c=>c.label+' ('+c.sub+')'),'รวมทุกรอบ'],n:cols.map((_,i)=>i+1).concat(cols.length+1),
+      out.push({t:`${v.name} · เบิกแต่ละรอบ · งวดที่ ${cy.no}${cy.cur?' (ยังไม่เคลียร์)':' (เคลียร์แล้ว ตัดยอดถึง '+dmy(cy.c.cut)+')'}`,h:['ลูกเรือ',...cols.map(c=>c.label+' ('+c.sub+')'),tl],n:cols.map((_,i)=>i+1).concat(cols.length+1),
         rows:ppl.map(p=>[C(p.cid)?.name||'-',...cols.map(c=>{const x=cell(p.cid,c);return x?baht(x):'-'}),baht(p.tot)]),foot:['รวม',...cols.map(c=>baht(sum(c.rows,a=>a.amount))),baht(sum(ppl,p=>p.tot))]})});
-    out.push({t:'ยอดเบิกรายคน',h:['อันดับ','ลูกเรือ','เรือ','จำนวนครั้ง','ยอดเบิกรวม'],n:[3,4],rows:rk.map((r,i)=>[i+1,C(r.id)?.name||'-',vName(C(r.id)?.vesselId),r.n,baht(r.total)]),foot:['รวม','','',sum(rk,r=>r.n),baht(sum(rk,r=>r.total))]});
-    {const og=advCrewDates(S.adv.filter(a=>owed(a)&&vOk(a)));out.push({t:'ยอดค้างยังไม่เคลียร์ (ทุกรอบ)',h:['ลูกเรือ','จำนวนครั้ง','ยอดค้าง'],n:[1,2],rows:og.map(x=>[x.c?.name||'-',x.list.length,baht(x.total)]),foot:['รวม',sum(og,x=>x.list.length),baht(sum(og,x=>x.total))]})}
-    out.push({t:'รายการเบิก',h:['วันที่','ลูกเรือ','รายละเอียด','จำนวนเงิน'],n:[3],rows:S.adv.filter(a=>inM(a.date,m)&&vOk(a)).sort((a,b)=>a.date<b.date?-1:1).map(a=>[dmy(a.date),C(a.crewId)?.name||'-',a.note||'',baht(a.amount)])});
+    out.push({t:`รายการเบิก · งวดที่ ${cy.no}`,h:['วันที่','ลูกเรือ','เรือ','รายละเอียด','จำนวนเงิน'],n:[4],rows:[...rows].sort((a,b)=>a.date<b.date?-1:1).map(a=>[dmy(a.date),C(a.crewId)?.name||'-',vName(a.vesselId),a.note||'',baht(a.amount)]),foot:['รวม','','','',baht(sum(rows,a=>a.amount))]});
   }
   if(T==='exp'){const rows=S.exp.filter(x=>inM(x.date,m)&&vOk(x));
     out.push({t:'สรุปตามหมวด',h:['หมวด','จำนวนรายการ','จำนวนเงิน'],n:[1,2],rows:Object.keys(CAT).map(k=>{const r=rows.filter(x=>x.cat===k);return [CAT[k],r.length,baht(sum(r,x=>x.amount))]}),foot:['รวม',rows.length,baht(sum(rows,x=>x.amount))]});
@@ -1033,7 +1046,7 @@ function pReports(){
   const secs=reportData();
   return ph('รายงาน','เลือกรายงาน เดือน และเรือ แล้วคัดลอกไปวางใน Excel หรือพิมพ์',`<button class="btn" data-act="copyReport">${ic('copy')}คัดลอกไป Excel</button><button class="btn" data-act="print">${ic('print')}พิมพ์</button>`)+
   `<div class="tabs">${RT.map(([k,l])=>`<button class="${U.rT===k?'on':''}" data-act="setF" data-k="rT" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="bar-f">${U.rT!=='docs'?monthSel('rM',U.rT!=='crew'):''}${vesselSel('rV')}</div>
+  <div class="bar-f">${U.rT==='adv'?cycSel():U.rT!=='docs'?monthSel('rM',U.rT!=='crew'):''}${vesselSel('rV')}</div>
   ${secs.map(s=>`<div class="card flush" style="margin-bottom:14px"><h2>${esc(s.t)}</h2><div class="mt">${s.rows.length?tbl(s.h.map((h,i)=>[h,s.n.includes(i)?'num':'']),s.rows.map(r=>`<tr>${r.map((c,i)=>`<td class="${s.n.includes(i)?'num':''}">${esc(c)}</td>`).join('')}</tr>`),s.foot?`<tr>${s.foot.map((c,i)=>`<td class="${s.n.includes(i)?'num':''}">${esc(c)}</td>`).join('')}</tr>`:''):empty('ไม่มีข้อมูลในช่วงนี้')}</div></div>`).join('')}`;
 }
 
@@ -1124,7 +1137,7 @@ const ACT={
   toSup:()=>{U.iTab='sup';location.hash='#/items'},
   clearAdv:()=>clearForm(),
   undoClear:d=>{const c=S.clears.find(x=>x.id===d.id);if(!c)return;if(!ACT.undoClear.armed){ACT.undoClear.armed=true;toast('กดอีกครั้งเพื่อยกเลิกการเคลียร์ครั้งที่ '+clearNo(c));setTimeout(()=>ACT.undoClear.armed=false,4000);return}
-    ACT.undoClear.armed=false;S.adv.forEach(a=>{if(a.clearId===c.id)a.clearId=''});S.clears=S.clears.filter(x=>x!==c);save();render();toast('ยกเลิกการเคลียร์แล้ว ยอดกลับเป็นค้าง')},
+    ACT.undoClear.armed=false;S.adv.forEach(a=>{if(a.clearId===c.id)a.clearId=''});S.clears=S.clears.filter(x=>x!==c);U.aCyc='cur';save();render();toast('ยกเลิกการเคลียร์แล้ว ยอดกลับเป็นค้าง')},
   addItem:()=>itemForm(),editItem:d=>itemForm(S.items.find(x=>x.id===d.id)),
   addSup:()=>supForm(),editSup:d=>supForm(SP(d.id)),
   addPrice:d=>{const it=S.items.find(x=>x.id===d.id);const cur0=d.sp?SP(d.sp):null;
