@@ -237,6 +237,10 @@ details.rd summary::-webkit-details-marker{display:none}
 details.rd summary::before{content:"▸";color:var(--muted);transition:transform .15s}
 details.rd[open] summary::before{transform:rotate(90deg)}
 details.rd .rs{margin-left:auto;font-size:13.5px;color:var(--muted)}details.rd .rs b{color:var(--text);font-size:15px}
+.qlist{border:1px solid var(--line);border-radius:12px;max-height:46vh;overflow:auto}
+.qrow{padding:10px 12px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.qtop{display:flex;justify-content:space-between;gap:10px}.qwarn{font-size:12.5px;color:var(--warn)}
+.qrow .sel{width:100%;height:38px}.qsum{padding:10px 12px;background:var(--surface2);font-size:13.5px;position:sticky;bottom:0}
 .note{background:var(--brand-soft);color:var(--text);border-radius:12px;padding:11px 14px;font-size:13.5px;margin-bottom:14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .muted{color:var(--muted)}
 .mt{margin-top:14px}
@@ -653,7 +657,7 @@ function pDashboard(){
   const fishing=S.vessels.filter(v=>v.status==='fishing').length;
   const top=rankAdv(inCur,'').slice(0,5);
   const recent=[...ms].sort((a,b)=>a.date<b.date?1:-1).slice(0,6);
-  return ph('ภาพรวมธุรกิจ',`ข้อมูล ณ ${thd(TODAY)}`,`<button class="btn pri" data-act="addSale">${ic('plus')}บันทึกยอดขาย</button>`)+
+  return ph('ภาพรวมธุรกิจ',`ข้อมูล ณ ${thd(TODAY)}`,`<button class="btn dark" data-act="quick">${ic('edit')}บันทึกด่วน</button><button class="btn pri" data-act="addSale">${ic('plus')}บันทึกยอดขาย</button>`)+
   `<div class="hero-row">
     <div class="hero"><div class="l">${ic('fish')}ยอดขายล่าสุด</div><div class="d">${ld?thd(ld):'ยังไม่มียอดขายในรอบนี้'}</div>
       <div class="big">${baht(sum(lr,x=>x.amount))}</div><div class="kg">${kg(sum(lr,x=>x.kg))}</div>
@@ -786,6 +790,56 @@ function cycOf(){const id=U.aCyc;if(id&&id!=='cur'){const c=S.clears.find(x=>x.i
   return {cur:true,no:S.clears.length+1,rows:S.adv.filter(owed)}}
 function cycSel(){const ow=sum(S.adv.filter(owed),a=>a.amount);
   return `<select class="sel" data-f="aCyc" aria-label="งวด">${opt('cur',`งวดปัจจุบัน (ยังไม่เคลียร์) · ${baht(ow)}`,U.aCyc)}${[...S.clears].reverse().map(c=>opt(c.id,`งวด ${clearNo(c)} · ตัดยอดถึง ${thD(c.cut)} ${beY(c.cut)} · เคลียร์แล้ว`,U.aCyc)).join('')}</select>`}
+/* ---------- quick entry ---------- */
+const QKW=[['car_fuel',['น้ำมันรถ','เติมรถ']],['allowance',['เบี้ยเลี้ยง','เบี้ยเบี้ยง','เบี้ย']],['food',['เสบียง','อาหาร','กับข้าว','ข้าวสาร','ของกิน']],
+  ['boat_fuel',['น้ำมันเรือ','ดีเซล','โซล่า','น้ำมัน']],['maintenance',['ซ่อม','อะไหล่','อู่','โรงกลึง','น้ำมันเครื่อง']],['equipment',['อุปกรณ์','อวน','เชือก','ทุ่น','หินซัง','ทางพร้าว']],
+  ['crew',['ค่ารักษา','หาหมอ','ค่ายา']],['other',['น้ำแข็ง','น้ำจืด','เลือกปลา','ค่ารถ','ค่าน้ำ','ค่าไฟ']]];
+let QK=null;
+function qGuess(label){const n=normName(label),act=S.crew.filter(c=>statusOf(c,CUR).s!=='resigned');
+  const first=c=>normName(c.name.split(' ')[0]);
+  const ex=act.filter(c=>(c.nick&&normName(c.nick)===n)||normName(c.name)===n||first(c)===n);
+  if(ex.length)return {v:'a:'+ex[0].id,amb:ex.length>1};
+  for(const [k,ws] of QKW)if(ws.some(w=>label.includes(w)))return {v:'e:'+k};
+  const pa=act.filter(c=>n.length>=2&&((c.nick&&n.startsWith(normName(c.nick)))||first(c).startsWith(n)));
+  if(pa.length===1)return {v:'a:'+pa[0].id,fuzzy:1};
+  return {v:'e:other',unk:1}}
+function qRows(){return QK.text.split('\n').map(l=>l.trim()).filter(Boolean).map((l,i)=>{
+  const m=l.match(/^(.*?)[\s:=\-]*฿?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:บาท|บ\.?|฿)?$/);
+  if(!m||!m[1].replace(/[\s:=\-]+$/,'').trim())return {i,raw:l,err:1};
+  const label=m[1].replace(/[\s:=\-]+$/,'').trim(),amount=+m[2].replace(/,/g,''),g=qGuess(label),key=i+'|'+l;
+  const v=QK.ov[key]??g.v;const tw=v.startsWith('a:')?'a':v.startsWith('e:')?'e':'s';
+  const dup=tw==='a'?S.adv.some(a=>a.crewId===v.slice(2)&&a.date===QK.date&&+a.amount===amount):tw==='e'?S.exp.some(x=>x.date===QK.date&&x.cat===v.slice(2)&&+x.amount===amount&&(x.vesselId||'')===QK.vid):false;
+  return {i,raw:l,label,amount,g:QK.ov[key]?{}:g,v,key,tw,dup}})}
+function qOpts(v){const act=S.crew.filter(c=>statusOf(c,CUR).s!=='resigned').sort((a,b)=>a.name.localeCompare(b.name,'th'));
+  return `<optgroup label="เงินเบิกของลูกเรือ">${act.map(c=>opt('a:'+c.id,'เบิก · '+c.name+(c.nick?' ('+c.nick+')':''),v)).join('')}</optgroup><optgroup label="ค่าใช้จ่าย">${Object.entries(CAT).map(([k,l])=>opt('e:'+k,'ค่าใช้จ่าย · '+l,v)).join('')}</optgroup>${opt('skip','ไม่บันทึกบรรทัดนี้',v)}`}
+function qPreview(){const el=document.getElementById('qpv');if(!el)return;const rows=qRows(),ok=rows.filter(r=>!r.err&&r.tw!=='s');
+  const na=ok.filter(r=>r.tw==='a'),ne=ok.filter(r=>r.tw==='e');
+  el.innerHTML=rows.length?`<div class="qlist">${rows.map(r=>r.err?`<div class="qrow"><div class="qtop"><b>${esc(r.raw)}</b></div><div class="qwarn" style="color:var(--bad)">อ่านจำนวนเงินไม่ได้ ใส่เป็น "ชื่อ จำนวนเงิน" เช่น ชู 100</div></div>`:
+    `<div class="qrow"><div class="qtop"><b>${esc(r.label)}</b><b class="num">${baht(r.amount)}</b></div>${r.g.amb?'<div class="qwarn">ชื่อนี้มีหลายคน ตรวจด้วย</div>':r.g.fuzzy?'<div class="qwarn">เดาจากชื่อ ตรวจด้วย</div>':r.g.unk?'<div class="qwarn">ไม่รู้จัก ใส่เป็นอื่นๆ ไว้ก่อน</div>':''}${r.dup?'<div class="qwarn" style="color:var(--bad)">อาจบันทึกซ้ำ (วันเดียวกัน ยอดเท่ากัน)</div>':''}
+    <select class="sel" data-qk="${esc(r.key)}">${qOpts(r.v)}</select></div>`).join('')}
+    <div class="qsum">เบิก ${na.length} รายการ <b>${baht(sum(na,r=>r.amount))}</b> · ค่าใช้จ่าย ${ne.length} รายการ <b>${baht(sum(ne,r=>r.amount))}</b> · รวม <b>${baht(sum(ok,r=>r.amount))}</b></div></div>`:'<div class="muted" style="font-size:13.5px">พิมพ์ 1 บรรทัดต่อ 1 รายการ ระบบจะแยกให้ว่าเป็นเงินเบิกหรือค่าใช้จ่าย</div>';
+  const b=document.getElementById('qsave');if(b)b.textContent=ok.length?`บันทึก ${ok.length} รายการ`:'บันทึก'}
+function quickOpen(){QK={date:TODAY,vid:mainV(),text:'',ov:{}};FORM={quick:1};
+  $('#modal').innerHTML=`<div class="mbg" data-mclose="1"><div class="modal" role="dialog" aria-modal="true" aria-label="บันทึกด่วน" style="max-width:720px"><header><h3>บันทึกด่วน</h3><button class="x" data-mclose="1" aria-label="ปิด">${ic('x')}</button></header>
+  <div class="fbody" style="grid-template-columns:1fr 1fr">
+    <div class="fld"><label for="q_date">วันที่</label><input class="inp" id="q_date" type="date" value="${QK.date}"></div>
+    <div class="fld"><label for="q_vid">เรือ (ของค่าใช้จ่าย)</label><select class="sel" id="q_vid">${vOpts(true).map(o=>opt(o[0],o[1],QK.vid)).join('')}</select></div>
+    <div class="fld full"><label for="q_text">รายการ (1 บรรทัดต่อ 1 รายการ)</label><textarea class="inp" id="q_text" style="height:150px" placeholder="ชู 100&#10;เล็บ 100&#10;ใบ้ 100&#10;เบี้ยเลี้ยงรายวัน 3,000&#10;ค่าเสบียง 2,300"></textarea>
+      <div class="hint">ชื่อลูกเรือ = บันทึกเป็นเงินเบิก · คำอย่าง เบี้ยเลี้ยง เสบียง น้ำมัน น้ำแข็ง ซ่อม = บันทึกเป็นค่าใช้จ่าย · แก้ได้ในตารางก่อนกดบันทึก</div></div>
+    <div class="fld full" id="qpv"></div></div>
+  <div class="mfoot"><span class="sp"></span><button type="button" class="btn" data-mclose="1">ยกเลิก</button><button class="btn pri" type="button" id="qsave">บันทึก</button></div></div></div>`;
+  const m=$('#modal');
+  m.querySelector('#q_text').addEventListener('input',e=>{QK.text=e.target.value;qPreview()});
+  m.querySelector('#q_date').addEventListener('change',e=>{QK.date=e.target.value||TODAY;qPreview()});
+  m.querySelector('#q_vid').addEventListener('change',e=>{QK.vid=e.target.value;qPreview()});
+  m.addEventListener('change',e=>{const k=e.target.dataset&&e.target.dataset.qk;if(k!==undefined){QK.ov[k]=e.target.value;qPreview()}});
+  m.querySelector('#qsave').addEventListener('click',()=>{if(!QK)return;const rows=qRows(),ok=rows.filter(r=>!r.err&&r.tw!=='s');
+    if(rows.some(r=>r.err)){toast('มีบรรทัดที่อ่านจำนวนเงินไม่ได้ แก้หรือลบบรรทัดนั้นก่อน');return}
+    if(!ok.length){toast('ยังไม่มีรายการให้บันทึก');return}
+    let na=0,ne=0;ok.forEach(r=>{if(r.tw==='a'){const c=C(r.v.slice(2));S.adv.push({id:uid('a'),crewId:c.id,date:QK.date,amount:r.amount,vesselId:c.vesselId||QK.vid,note:'',clearId:''});na++}
+      else{S.exp.push({id:uid('e'),date:QK.date,cat:r.v.slice(2),amount:r.amount,vesselId:QK.vid,note:r.label});ne++}});
+    save();closeModal();render();toast(`บันทึกแล้ว ${ok.length} รายการ (เบิก ${na} · ค่าใช้จ่าย ${ne})`)});
+  qPreview();setTimeout(()=>m.querySelector('#q_text').focus(),30)}
 function clearPreview(cut){const l=S.adv.filter(a=>owed(a)&&a.date<=cut),g=advCrewDates(l);
   if(!l.length)return '<div class="empty"><b>ไม่มียอดค้างถึงวันที่นี้</b></div>';
   const later=S.adv.filter(a=>owed(a)&&a.date>cut).length;
@@ -848,7 +902,7 @@ function pAdvRounds(){
 }
 function pAdvances(){
   const owedT=sum(S.adv.filter(owed),a=>a.amount);
-  const hb=`<button class="btn dark" data-act="clearAdv">${ic('check')}เคลียร์เงินเบิก</button><button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`;
+  const hb=`<button class="btn" data-act="quick">${ic('edit')}บันทึกด่วน</button><button class="btn dark" data-act="clearAdv">${ic('check')}เคลียร์เงินเบิก</button><button class="btn pri" data-act="addAdv">${ic('plus')}บันทึกการเบิก</button>`;
   const vt=`<div class="tabs">${[['list','รายการเบิก'],['rounds','สรุปตามรอบเรือ (แยกงวด)']].map(([k,l])=>`<button class="${U.aView===k||(k==='rounds'&&U.aView==='clears')?'on':''}" data-act="setF" data-k="aView" data-v="${k}">${l}</button>`).join('')}</div>`;
   if(U.aView==='rounds'||U.aView==='clears') return ph('เงินเบิกล่วงหน้า',`ยอดเบิกแยกตามรอบเรือ · ยอดค้างยังไม่เคลียร์ ${baht(owedT)}`,hb)+vt+
     `<div class="bar-f">${cycSel()}${vesselSel('aV')}</div>`+pAdvRounds();
@@ -872,7 +926,7 @@ function pExpenses(){
   const catRows=S.exp.filter(x=>pm(x)&&vf(x));
   const byCat=Object.keys(CAT).map(k=>({k,l:CAT[k],v:sum(catRows.filter(x=>x.cat===k),x=>x.amount)})).filter(x=>x.v).sort((a,b)=>b.v-a.v);
   const tot=sum(rows,x=>x.amount);
-  return ph('ค่าใช้จ่าย','ค่าน้ำมัน อาหาร เบี้ยเลี้ยง ซ่อมบำรุง และอื่นๆ',`<button class="btn pri" data-act="addExp">${ic('plus')}บันทึกค่าใช้จ่าย</button>`)+
+  return ph('ค่าใช้จ่าย','ค่าน้ำมัน อาหาร เบี้ยเลี้ยง ซ่อมบำรุง และอื่นๆ',`<button class="btn dark" data-act="quick">${ic('edit')}บันทึกด่วน</button><button class="btn pri" data-act="addExp">${ic('plus')}บันทึกค่าใช้จ่าย</button>`)+
   `<div class="bar-f"><select class="sel" data-f="eV" aria-label="เรือ">${opt('all','ทุกลำและส่วนกลาง',U.eV)}${opt('common','ส่วนกลาง',U.eV)}${S.vessels.map(v=>opt(v.id,v.name,U.eV)).join('')}</select>
   <select class="sel" data-f="eC" aria-label="หมวด">${opt('','ทุกหมวด',U.eC)}${Object.entries(CAT).map(([k,l])=>opt(k,l,U.eC)).join('')}</select>${periodSel('eP',U.eV)}</div><p class="muted" style="margin:-6px 0 14px;font-size:13.5px">${periodText('eP',U.eV==='all'?'':U.eV)}</p>
   <div class="g stats">${stat('ค่าใช้จ่ายรวม',baht(tot),'','hot')}${stat('จำนวนรายการ',rows.length+' รายการ')}${stat('หมวดที่ใช้มากที่สุด',byCat[0]?esc(byCat[0].l):'-',byCat[0]?baht(byCat[0].v):'')}</div>
@@ -1090,7 +1144,7 @@ function openForm(cfg){
   if(del) del.addEventListener('click',()=>{if(!FORM.armed){FORM.armed=true;del.classList.add('arm');del.textContent='กดอีกครั้งเพื่อยืนยันลบ';return}cfg.onDelete();save();closeModal();render();toast('ลบแล้ว')});
   function readForm(){const o={};cfg.fields.forEach(fd=>{if(fd.type==='checks'){o[fd.k]=[...form.querySelectorAll(`input[name="${fd.k}"]:checked`)].map(x=>x.value);return}const el=form.elements[fd.k];let v=el?el.value.trim():'';if(fd.type==='number'&&v!=='')v=+v.replace(/,/g,'');o[fd.k]=v});return o}
 }
-function closeModal(){$('#modal').innerHTML='';FORM=null;if(PENDING){const v=PENDING;PENDING=null;applySnap(v)}}
+function closeModal(){$('#modal').innerHTML='';FORM=null;QK=null;if(PENDING){const v=PENDING;PENDING=null;applySnap(v)}}
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(()=>el.classList.remove('on'),2200)}
 
 const saleForm=(s,vid)=>{const showV=!!(s&&s.vesselId&&s.vesselId!==mainV());openForm({title:(s?'แก้ไขยอดขาย':'บันทึกยอดขาย')+' · '+vName(s&&s.vesselId||mainV()),values:s||{date:TODAY},
@@ -1135,6 +1189,7 @@ const ACT={
   editSeaman:d=>{const c=C(d.id);openForm({title:'Seaman Book · '+c.name,values:c.seaman,fields:[{k:'no',label:'เลขที่',req:1,full:1},{k:'issue',label:'วันออก',type:'date'},{k:'expiry',label:'วันหมดอายุ',type:'date',req:1},{k:'note',label:'หมายเหตุ',type:'textarea',full:1}],
     onSave:v=>{if(c.seaman.expiry&&v.expiry>c.seaman.expiry)c.events.push({date:TODAY,text:'ต่ออายุ Seaman Book ถึง '+dmy(v.expiry)});c.seaman={...v}}})},
   toSup:()=>{U.iTab='sup';location.hash='#/items'},
+  quick:()=>quickOpen(),
   clearAdv:()=>clearForm(),
   undoClear:d=>{const c=S.clears.find(x=>x.id===d.id);if(!c)return;if(!ACT.undoClear.armed){ACT.undoClear.armed=true;toast('กดอีกครั้งเพื่อยกเลิกการเคลียร์ครั้งที่ '+clearNo(c));setTimeout(()=>ACT.undoClear.armed=false,4000);return}
     ACT.undoClear.armed=false;S.adv.forEach(a=>{if(a.clearId===c.id)a.clearId=''});S.clears=S.clears.filter(x=>x!==c);U.aCyc='cur';save();render();toast('ยกเลิกการเคลียร์แล้ว ยอดกลับเป็นค้าง')},
